@@ -2,25 +2,29 @@
   "name": "dsh-ski-pet",
   "version": "1.0.0",
   "type": "module",
-  "description": "Q-version alpine skiing desktop pet (雪宝小双板) for DeepSeek Harness (dsh-pet) with 19 zero-ghosting VP9-Alpha animations, uphill lifts, aerial tricks, and ski-chatter bubbles.",
+  "description": "Standalone Q-version alpine skiing desktop pet (雪宝小双板) for DeepSeek Harness — 19 zero-ghosting VP9-Alpha animations, uphill lifts, aerial tricks & ski-chatter bubbles. Zero dependencies.",
   "main": "./src/index.js",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./client": "./lib/client.js"
   },
   "files": [
     "src/",
-    "pet/",
+    "lib/",
+    "assets/",
     "cordis.patch.yml",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/smoke.test.mjs",
-    "sync": "node src/cli-sync.mjs"
+    "test": "node test/smoke.test.mjs"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
     }
   },
   "repository": {
@@ -37,7 +41,6 @@
     "deepseek-harness",
     "dsh",
     "dsh-plugin",
-    "dsh-pet",
     "desktop-pet",
     "ski",
     "alpine-skiing"

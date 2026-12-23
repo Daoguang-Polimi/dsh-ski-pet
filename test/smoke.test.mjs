@@ -1,69 +1,96 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { apply, name, syncSkiPetAssets } from '../src/index.js';
+import { apply, createRouteHandler, name } from '../src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 
+// 1. Validate package.json DSH manifest & zero install scripts
+const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+assert.equal(pkg.name, 'dsh-ski-pet');
+assert.equal(pkg.dsh?.bundle?.patch, './cordis.patch.yml');
+assert.equal(pkg.dsh?.client?.platform, 'web');
+assert.equal(pkg.exports['.'], './src/index.js');
+assert.equal(pkg.exports['./client'], './lib/client.js');
+for (const banned of ['preinstall', 'install', 'postinstall', 'prepare']) {
+  assert.equal(pkg.scripts?.[banned], undefined, `Disallowed lifecycle script: ${banned}`);
+}
+
+// 2. Validate 19/19 actions <-> .webm parity
+const actionsData = JSON.parse(fs.readFileSync(path.join(repoRoot, 'assets', 'actions.json'), 'utf8'));
+const webmFiles = new Set(fs.readdirSync(path.join(repoRoot, 'assets', 'webm')).filter((f) => f.endsWith('.webm')));
+assert.equal(webmFiles.size, 19);
+assert.equal(actionsData.actions.length, 19);
+for (const act of actionsData.actions) {
+  assert.ok(webmFiles.has(act.file), `Missing .webm file: ${act.file}`);
+}
+
+// 3. Validate host Cordis plugin & HTTP route serving
 assert.equal(name, 'dsh-ski-pet');
+let registeredRoute = null;
+let disposed = false;
+const disposeCbs = [];
+const fakeCtx = {
+  logger: () => ({ info() {}, warn() {} }),
+  webServer: {
+    register(route) {
+      registeredRoute = route;
+      return () => { disposed = true; };
+    },
+  },
+  on(ev, cb) {
+    if (ev === 'dispose') disposeCbs.push(cb);
+  },
+};
+apply(fakeCtx);
+assert.equal(registeredRoute?.kind, 'prefix');
+assert.equal(registeredRoute?.path, '/dsh-ski-pet');
 
-// Strip // comments from JSONC and validate every referenced animation exists
-const rawJsonc = fs.readFileSync(path.join(repoRoot, 'pet', 'ski-config.jsonc'), 'utf8');
-const stripped = rawJsonc.replace(/^\s*\/\/.*$/gm, '');
-const cfg = JSON.parse(stripped);
-
-const referenced = new Set();
-for (const k of ['idle', 'turn', 'work', 'impacts']) {
-  for (const a of cfg.animations[k] || []) referenced.add(a);
-}
-for (const m of cfg.animations.move || []) referenced.add(typeof m === 'string' ? m : m.name);
-for (const cat of cfg.animations.categories || []) {
-  for (const a of cat.actions || []) referenced.add(a);
-}
-for (const ev of Object.values(cfg.animations.events || {})) {
-  for (const a of ev) referenced.add(a);
-}
-for (const s of cfg.animations.sleep || []) {
-  for (const k of ['start', 'loop', 'end']) {
-    for (const a of s[k] || []) referenced.add(a);
+// Test GET /dsh-ski-pet/manifest.json
+let statusCode = 0, headers = {}, body = '';
+registeredRoute.handler(
+  { method: 'GET', url: '/dsh-ski-pet/manifest.json' },
+  {
+    writeHead(s, h) { statusCode = s; headers = h; },
+    end(chunk) { if (chunk) body += chunk; },
   }
-}
-
-const actualWebms = new Set(
-  fs
-    .readdirSync(path.join(repoRoot, 'pet', 'ski-animation', 'webm'))
-    .filter((f) => f.endsWith('.webm'))
-    .map((f) => f.replace(/\.webm$/, ''))
 );
+assert.equal(statusCode, 200);
+const manifest = JSON.parse(body);
+assert.equal(manifest.actions.length, 19);
+assert.ok(manifest.tips.length >= 30);
 
-assert.equal(actualWebms.size, 19, `Expected 19 webms, found ${actualWebms.size}`);
-for (const a of referenced) {
-  assert.ok(actualWebms.has(a), `Missing .webm for configured action: ${a}`);
-}
-for (const a of actualWebms) {
-  assert.ok(referenced.has(a), `Unreferenced .webm file: ${a}`);
-}
+// Test path traversal rejection
+statusCode = 0;
+registeredRoute.handler(
+  { method: 'GET', url: '/dsh-ski-pet/webm/..%2F..%2Fpackage.json' },
+  { writeHead(s) { statusCode = s; }, end() {} }
+);
+assert.equal(statusCode, 404);
 
-// Test Cordis apply() in a temp DSH_HOME
-const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ski-pet-test-'));
-try {
-  const logs = [];
-  const fakeCtx = { logger: () => ({ info: (m) => logs.push(m), warn: (m) => logs.push(m) }) };
-  apply(fakeCtx, { dshHome: tmpHome });
+// Test dispose
+disposeCbs.forEach((fn) => fn());
+assert.equal(disposed, true);
 
-  const destWebmDir = path.join(tmpHome, 'dsh-pet', 'pet', 'ski-animation', 'webm');
-  assert.equal(fs.readdirSync(destWebmDir).filter((f) => f.endsWith('.webm')).length, 19);
-  assert.ok(fs.existsSync(path.join(tmpHome, 'dsh-pet', 'pet', 'ski-config.jsonc')));
-  assert.ok(fs.existsSync(path.join(tmpHome, 'dsh-pet', 'pet', 'ski-tips.json')));
-  assert.equal(logs.length, 1);
+// 4. Validate lib/client.js registers exact package id via window.__ModuleLoader__.load
+const clientSrc = fs.readFileSync(path.join(repoRoot, 'lib', 'client.js'), 'utf8');
+let loadedMod = null;
+const sandbox = {
+  window: {
+    __ModuleLoader__: {
+      load(mod) { loadedMod = mod; },
+    },
+  },
+};
+vm.runInNewContext(clientSrc, sandbox);
+assert.equal(loadedMod?.id, 'dsh-ski-pet');
+assert.equal(typeof loadedMod?.factory, 'function');
+const modObj = { exports: {} };
+const exported = loadedMod.factory(() => ({}), modObj, modObj.exports);
+assert.equal(exported.name, 'dsh-ski-pet');
+assert.equal(typeof exported.apply, 'function');
 
-  // Idempotent second run
-  const second = syncSkiPetAssets({ dshHome: tmpHome });
-  assert.equal(second.synced, false);
-  console.log('ALL SMOKE TESTS PASSED (19/19 animations verified, Cordis sync verified)');
-} finally {
-  fs.rmSync(tmpHome, { recursive: true, force: true });
-}
+console.log('ALL STANDALONE SMOKE TESTS PASSED (19/19 webms, host route, client __ModuleLoader__ verified)');

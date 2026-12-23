@@ -1,0 +1,152 @@
+{
+  "pet": {
+    "id": "dsh-ski-pet",
+    "name": "雪宝小双板",
+    "defaultScale": 1.0
+  },
+  "actions": [
+    {
+      "id": "idle_breath",
+      "file": "待机-持杖呼吸.webm",
+      "label": "持杖待机",
+      "category": "待机",
+      "loop": true
+    },
+    {
+      "id": "idle_bounce",
+      "file": "待机-原地颠板热身.webm",
+      "label": "颠板热身",
+      "category": "待机",
+      "loop": true
+    },
+    {
+      "id": "move_snowplow",
+      "file": "移动-犁式慢滑.webm",
+      "label": "犁式慢滑",
+      "category": "滑行",
+      "loop": true
+    },
+    {
+      "id": "move_parallel",
+      "file": "移动-平行连续回转.webm",
+      "label": "平行回转",
+      "category": "滑行",
+      "loop": true
+    },
+    {
+      "id": "move_carving",
+      "file": "移动-卡宾刻滑.webm",
+      "label": "卡宾刻滑",
+      "category": "滑行",
+      "loop": true
+    },
+    {
+      "id": "turn_step",
+      "file": "转向-原地碎步换向.webm",
+      "label": "碎步换向",
+      "category": "转向与急停",
+      "loop": false,
+      "next": "idle_breath"
+    },
+    {
+      "id": "turn_hop",
+      "file": "转向-原地轻跳换向.webm",
+      "label": "轻跳换向",
+      "category": "转向与急停",
+      "loop": false,
+      "next": "idle_breath"
+    },
+    {
+      "id": "tech_stop",
+      "file": "技术-急停喷雪刹车.webm",
+      "label": "急停喷雪",
+      "category": "转向与急停",
+      "loop": false,
+      "next": "idle_breath"
+    },
+    {
+      "id": "lift_magic_carpet",
+      "file": "上山-乘坐魔毯.webm",
+      "label": "乘坐魔毯",
+      "category": "上山缆车",
+      "loop": true
+    },
+    {
+      "id": "lift_board_chairlift",
+      "file": "上山-坐上吊椅.webm",
+      "label": "坐上吊椅",
+      "category": "上山缆车",
+      "loop": false,
+      "next": "lift_chairlift"
+    },
+    {
+      "id": "lift_chairlift",
+      "file": "上山-乘坐吊椅索道.webm",
+      "label": "吊椅索道",
+      "category": "上山缆车",
+      "loop": true
+    },
+    {
+      "id": "lift_tbar",
+      "file": "上山-T型拖牵.webm",
+      "label": "T型拖牵",
+      "category": "上山缆车",
+      "loop": true
+    },
+    {
+      "id": "trick_grab",
+      "file": "特技-空中抓板.webm",
+      "label": "空中抓板",
+      "category": "空中特技",
+      "loop": false,
+      "next": "idle_breath"
+    },
+    {
+      "id": "trick_spin360",
+      "file": "特技-空中360转体.webm",
+      "label": "空中360",
+      "category": "空中特技",
+      "loop": false,
+      "next": "idle_breath"
+    },
+    {
+      "id": "trick_backflip",
+      "file": "特技-后空翻.webm",
+      "label": "后空翻",
+      "category": "空中特技",
+      "loop": false,
+      "next": "idle_breath"
+    },
+    {
+      "id": "safety_fall",
+      "file": "保护-侧身安全摔倒.webm",
+      "label": "安全摔倒",
+      "category": "安全保护",
+      "loop": false,
+      "next": "idle_breath"
+    },
+    {
+      "id": "sleep_start",
+      "file": "睡觉-入睡摘镜抱杖.webm",
+      "label": "准备睡觉",
+      "category": "睡觉",
+      "loop": false,
+      "next": "sleep_loop"
+    },
+    {
+      "id": "sleep_loop",
+      "file": "睡觉-循环打呼吹泡.webm",
+      "label": "抱杖打呼",
+      "category": "睡觉",
+      "loop": true
+    },
+    {
+      "id": "sleep_end",
+      "file": "睡觉-醒来推镜起立.webm",
+      "label": "醒来起立",
+      "category": "睡觉",
+      "loop": false,
+      "next": "idle_breath"
+    }
+  ]
+}

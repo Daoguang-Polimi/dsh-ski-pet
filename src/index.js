@@ -1,94 +1,138 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PKG_ROOT = path.resolve(__dirname, '..');
-const PET_SRC_DIR = path.join(PKG_ROOT, 'pet');
-const PKG_JSON_PATH = path.join(PKG_ROOT, 'package.json');
+const ASSETS_DIR = path.join(PKG_ROOT, 'assets');
+const WEBM_DIR = path.join(ASSETS_DIR, 'webm');
 
 export const name = 'dsh-ski-pet';
+export const inject = {
+  optional: ['webServer'],
+};
 
-function getPackageVersion() {
+function loadJson(filePath, fallback) {
   try {
-    const raw = fs.readFileSync(PKG_JSON_PATH, 'utf8');
-    return JSON.parse(raw).version || '1.0.0';
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
   } catch {
-    return '1.0.0';
+    return fallback;
   }
 }
 
-export function resolveDshHome(overrideHome) {
-  if (overrideHome) return path.resolve(overrideHome);
-  if (process.env.DSH_HOME) return path.resolve(process.env.DSH_HOME);
-  return path.join(os.homedir(), '.dsh');
-}
+export function createRouteHandler() {
+  const actionsData = loadJson(path.join(ASSETS_DIR, 'actions.json'), { pet: { id: 'dsh-ski-pet', name: '雪宝小双板' }, actions: [] });
+  const tipsData = loadJson(path.join(ASSETS_DIR, 'ski-tips.json'), []);
+  const allowedWebms = new Set(
+    fs.existsSync(WEBM_DIR)
+      ? fs.readdirSync(WEBM_DIR).filter((f) => f.endsWith('.webm'))
+      : []
+  );
 
-export function syncSkiPetAssets(options = {}) {
-  const dshHome = resolveDshHome(options.dshHome);
-  const targetPetDir = path.join(dshHome, 'dsh-pet', 'pet');
-  const targetWebmDir = path.join(targetPetDir, 'ski-animation', 'webm');
-  const stampFile = path.join(targetPetDir, '.dsh-ski-pet.version');
-  const version = getPackageVersion();
+  const manifestPayload = JSON.stringify({
+    ...actionsData,
+    tips: Array.isArray(tipsData)
+      ? tipsData
+      : Array.isArray(tipsData.tips)
+        ? tipsData.tips
+        : Array.isArray(tipsData.items)
+          ? tipsData.items
+          : Array.isArray(tipsData.categories)
+            ? tipsData.categories.flatMap((c) => c.tips || c.items || [])
+            : [],
+  });
 
-  const srcWebmDir = path.join(PET_SRC_DIR, 'ski-animation', 'webm');
-  const srcWebms = fs.readdirSync(srcWebmDir).filter((f) => f.endsWith('.webm')).sort();
-
-  const alreadyCurrent =
-    !options.force &&
-    fs.existsSync(stampFile) &&
-    fs.readFileSync(stampFile, 'utf8').trim() === version &&
-    fs.existsSync(path.join(targetPetDir, 'ski-config.jsonc')) &&
-    fs.existsSync(path.join(targetPetDir, 'ski-tips.json')) &&
-    srcWebms.every((f) => fs.existsSync(path.join(targetWebmDir, f)));
-
-  if (alreadyCurrent) {
-    return { synced: false, version, targetPetDir, webmCount: srcWebms.length };
-  }
-
-  fs.mkdirSync(targetWebmDir, { recursive: true });
-  fs.copyFileSync(path.join(PET_SRC_DIR, 'ski-config.jsonc'), path.join(targetPetDir, 'ski-config.jsonc'));
-  fs.copyFileSync(path.join(PET_SRC_DIR, 'ski-tips.json'), path.join(targetPetDir, 'ski-tips.json'));
-
-  const expectedSet = new Set(srcWebms);
-  for (const file of srcWebms) {
-    fs.copyFileSync(path.join(srcWebmDir, file), path.join(targetWebmDir, file));
-  }
-
-  // Clean up stale ski-animation webms from earlier releases
-  if (fs.existsSync(targetWebmDir)) {
-    for (const existing of fs.readdirSync(targetWebmDir)) {
-      if (existing.endsWith('.webm') && !expectedSet.has(existing)) {
-        fs.unlinkSync(path.join(targetWebmDir, existing));
-      }
+  return function handleSkiPetRequest(req, res) {
+    const method = (req.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Method Not Allowed');
+      return;
     }
-  }
 
-  fs.writeFileSync(stampFile, `${version}\n`, 'utf8');
-  return { synced: true, version, targetPetDir, webmCount: srcWebms.length };
+    let pathname = '/';
+    try {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
+
+    if (pathname === '/dsh-ski-pet/manifest.json') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      });
+      res.end(method === 'HEAD' ? undefined : manifestPayload);
+      return;
+    }
+
+    if (pathname.startsWith('/dsh-ski-pet/webm/')) {
+      const rawRel = pathname.slice('/dsh-ski-pet/webm/'.length);
+      if (!rawRel || rawRel.includes('/') || rawRel.includes('\\') || rawRel.includes('..') || !allowedWebms.has(rawRel)) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not Found');
+        return;
+      }
+
+      const filePath = path.join(WEBM_DIR, rawRel);
+      const stat = fs.statSync(filePath);
+      res.writeHead(200, {
+        'Content-Type': 'video/webm',
+        'Content-Length': stat.size,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      });
+      if (method === 'HEAD') {
+        res.end();
+        return;
+      }
+      const stream = fs.createReadStream(filePath);
+      stream.on('error', () => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
+      });
+      stream.pipe(res);
+      return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+  };
 }
 
-export function apply(ctx, config = {}) {
+export function apply(ctx) {
   const logger = ctx && typeof ctx.logger === 'function' ? ctx.logger('dsh-ski-pet') : null;
-  try {
-    const res = syncSkiPetAssets({
-      dshHome: config.dshHome,
-      force: Boolean(config.forceSync),
+  const handler = createRouteHandler();
+
+  const registerOnServer = (webServer) => {
+    if (!webServer || typeof webServer.register !== 'function') return null;
+    const dispose = webServer.register({
+      kind: 'prefix',
+      path: '/dsh-ski-pet',
+      handler,
     });
     if (logger) {
-      logger.info(
-        res.synced
-          ? `Synced 雪宝小双板 (${res.webmCount} VP9-Alpha animations, v${res.version}) -> ${res.targetPetDir}`
-          : `雪宝小双板 assets up to date (${res.webmCount} animations, v${res.version})`
-      );
+      logger.info('Standalone dsh-ski-pet (雪宝小双板) mounted at /dsh-ski-pet');
     }
-  } catch (err) {
-    if (logger) {
-      logger.warn(`Failed to sync dsh-ski-pet assets: ${err?.message || err}`);
-    }
+    return typeof dispose === 'function' ? dispose : null;
+  };
+
+  let disposeRoute = null;
+  if (ctx && ctx.webServer) {
+    disposeRoute = registerOnServer(ctx.webServer);
+  } else if (ctx && typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (subCtx) => {
+      const d = registerOnServer(subCtx.webServer);
+      if (d && typeof subCtx.on === 'function') subCtx.on('dispose', d);
+    });
+  }
+
+  if (disposeRoute && ctx && typeof ctx.on === 'function') {
+    ctx.on('dispose', disposeRoute);
   }
 }
 
-export default { name, apply, syncSkiPetAssets, resolveDshHome };
+export default { name, inject, apply, createRouteHandler };
