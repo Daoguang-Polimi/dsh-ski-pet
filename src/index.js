@@ -275,7 +275,7 @@ export function apply(ctx) {
       handler,
     });
     if (logger) {
-      logger.info('Standalone dsh-ski-pet v1.8.0 (雪宝小双板) mounted at /dsh-ski-pet');
+      logger.info('Standalone dsh-ski-pet v1.9.0 (雪宝小双板) mounted at /dsh-ski-pet');
     }
     return typeof dispose === 'function' ? dispose : null;
   };
