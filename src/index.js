@@ -42,6 +42,22 @@ const IDLE_STATUSES = new Set([
   'paused',
 ]);
 
+function isNoiseActivity(text) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!s || s.length < 2) return true;
+  if (/turn\s*cost|cost\s*=|tokens?\b|prompt\s*tokens|completion\s*tokens|cached\s*tokens|\$\s*\d|^\d+(\.\d+)?\s*(ms|s|k|m|%)?$/i.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+function cleanActivity(text, prefix = '') {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (isNoiseActivity(s)) return '';
+  const body = s.length > 36 ? s.slice(0, 36) + '…' : s;
+  return prefix ? `${prefix}${body}` : body;
+}
+
 function loadJson(filePath, fallback) {
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -173,7 +189,8 @@ export function apply(ctx) {
       taskState.startedAt = now;
     }
     if (phase) taskState.phase = phase;
-    if (activity) taskState.activity = String(activity).slice(0, 60);
+    const cleaned = cleanActivity(activity);
+    if (cleaned) taskState.activity = cleaned;
     taskState.lastUpdatedAt = now;
   }
 
@@ -193,7 +210,10 @@ export function apply(ctx) {
       ctx.on('agent/status', (payload) => {
         const rawStatus = typeof payload === 'string' ? payload : (payload?.status || payload?.state || '');
         const status = String(rawStatus).trim().toLowerCase();
-        const act = typeof payload === 'object' && payload ? (payload.activity || payload.line || payload.tool || '') : '';
+        const act =
+          typeof payload === 'object' && payload
+            ? payload.activity || payload.summary || payload.step || payload.line || payload.tool || ''
+            : '';
         if (RUNNING_STATUSES.has(status)) {
           markRunning(status, act);
         } else if (IDLE_STATUSES.has(status)) {
@@ -216,14 +236,29 @@ export function apply(ctx) {
         ctx.on(ev, () => markIdle());
       }
 
-      ctx.on('tool/call', (payload) => {
+      const handleToolEvent = (payload) => {
         const toolName = payload?.name || payload?.tool || payload?.toolName || '';
-        if (toolName) markRunning('tool', `正在调用工具 ${toolName}`);
+        const detail = payload?.command || payload?.path || payload?.query || payload?.summary || '';
+        const label = toolName
+          ? cleanActivity(detail ? `${toolName} (${detail})` : toolName, '正在执行工具：')
+          : '';
+        if (label) markRunning('tool', label);
+      };
+
+      ctx.on('tool/call', handleToolEvent);
+      ctx.on('tool/start', handleToolEvent);
+      ctx.on('agent/tool-call', handleToolEvent);
+
+      ctx.on('agent/thinking', (payload) => {
+        const raw = typeof payload === 'string' ? payload : (payload?.text || payload?.summary || payload?.content || '');
+        const label = cleanActivity(raw, '正在思考：');
+        if (label) markRunning('thinking', label);
       });
 
-      ctx.on('agent/tool-call', (payload) => {
-        const toolName = payload?.name || payload?.tool || payload?.toolName || '';
-        if (toolName) markRunning('tool', `正在调用工具 ${toolName}`);
+      ctx.on('agent/step', (payload) => {
+        const raw = typeof payload === 'string' ? payload : (payload?.title || payload?.summary || payload?.description || '');
+        const label = cleanActivity(raw, '正在执行：');
+        if (label) markRunning('running', label);
       });
     } catch {
       // Optional event hooks; client DOM observer also extracts live activity
@@ -240,7 +275,7 @@ export function apply(ctx) {
       handler,
     });
     if (logger) {
-      logger.info('Standalone dsh-ski-pet v1.7.0 (雪宝小双板) mounted at /dsh-ski-pet');
+      logger.info('Standalone dsh-ski-pet v1.8.0 (雪宝小双板) mounted at /dsh-ski-pet');
     }
     return typeof dispose === 'function' ? dispose : null;
   };
