@@ -32,6 +32,7 @@ export function createRouteHandler(taskState) {
 
   const manifestPayload = JSON.stringify({
     ...actionsData,
+    byAction: (tipsData && tipsData.byAction) || {},
     tips: Array.isArray(tipsData)
       ? tipsData
       : Array.isArray(tipsData.tips)
@@ -185,7 +186,7 @@ export function apply(ctx) {
       handler,
     });
     if (logger) {
-      logger.info('Standalone dsh-ski-pet v1.5.0 (雪宝小双板) mounted at /dsh-ski-pet');
+      logger.info('Standalone dsh-ski-pet v1.6.0 (雪宝小双板) mounted at /dsh-ski-pet');
     }
     return typeof dispose === 'function' ? dispose : null;
   };
