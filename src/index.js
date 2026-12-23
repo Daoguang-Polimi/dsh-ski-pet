@@ -21,7 +21,7 @@ function loadJson(filePath, fallback) {
   }
 }
 
-export function createRouteHandler() {
+export function createRouteHandler(taskState) {
   const actionsData = loadJson(path.join(ASSETS_DIR, 'actions.json'), { pet: { id: 'dsh-ski-pet', name: '雪宝小双板' }, actions: [] });
   const tipsData = loadJson(path.join(ASSETS_DIR, 'ski-tips.json'), []);
   const allowedWebms = new Set(
@@ -70,6 +70,16 @@ export function createRouteHandler() {
       return;
     }
 
+    if (pathname === '/dsh-ski-pet/status') {
+      const payload = JSON.stringify(taskState || { running: false, phase: 'idle', startedAt: null, completedCount: 0 });
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(method === 'HEAD' ? undefined : payload);
+      return;
+    }
+
     if (pathname.startsWith('/dsh-ski-pet/webm/')) {
       const rawRel = pathname.slice('/dsh-ski-pet/webm/'.length);
       if (!rawRel || rawRel.includes('/') || rawRel.includes('\\') || rawRel.includes('..') || !allowedWebms.has(rawRel)) {
@@ -105,7 +115,38 @@ export function createRouteHandler() {
 
 export function apply(ctx) {
   const logger = ctx && typeof ctx.logger === 'function' ? ctx.logger('dsh-ski-pet') : null;
-  const handler = createRouteHandler();
+  const taskState = {
+    running: false,
+    phase: 'idle',
+    startedAt: null,
+    completedCount: 0,
+    lastUpdatedAt: Date.now(),
+  };
+
+  // Subscribe to DSH host agent/status events when available
+  if (ctx && typeof ctx.on === 'function') {
+    try {
+      ctx.on('agent/status', (payload) => {
+        const status = typeof payload === 'string' ? payload : (payload?.status || payload?.state || '');
+        const isRunning = status === 'running' || status === 'thinking' || status === 'working' || status === 'streaming';
+        if (isRunning && !taskState.running) {
+          taskState.running = true;
+          taskState.phase = status || 'running';
+          taskState.startedAt = Date.now();
+        } else if (!isRunning && taskState.running) {
+          taskState.running = false;
+          taskState.phase = 'idle';
+          taskState.startedAt = null;
+          taskState.completedCount += 1;
+        }
+        taskState.lastUpdatedAt = Date.now();
+      });
+    } catch {
+      // Optional event hook; browser DOM observer also tracks live task status
+    }
+  }
+
+  const handler = createRouteHandler(taskState);
 
   const registerOnServer = (webServer) => {
     if (!webServer || typeof webServer.register !== 'function') return null;
@@ -115,7 +156,7 @@ export function apply(ctx) {
       handler,
     });
     if (logger) {
-      logger.info('Standalone dsh-ski-pet (雪宝小双板) mounted at /dsh-ski-pet');
+      logger.info('Standalone dsh-ski-pet v1.1.0 (雪宝小双板) mounted at /dsh-ski-pet');
     }
     return typeof dispose === 'function' ? dispose : null;
   };

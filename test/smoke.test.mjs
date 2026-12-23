@@ -71,6 +71,16 @@ registeredRoute.handler(
 );
 assert.equal(statusCode, 404);
 
+
+// Test GET /dsh-ski-pet/status
+statusCode = 0; body = '';
+registeredRoute.handler(
+  { method: 'GET', url: '/dsh-ski-pet/status' },
+  { writeHead(s) { statusCode = s; }, end(c) { if (c) body += c; } }
+);
+assert.equal(statusCode, 200);
+assert.equal(JSON.parse(body).running, false);
+
 // Test dispose
 disposeCbs.forEach((fn) => fn());
 assert.equal(disposed, true);
