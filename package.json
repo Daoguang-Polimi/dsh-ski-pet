@@ -1,6 +1,6 @@
 {
   "name": "dsh-ski-pet",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
   "description": "Standalone Q-version alpine skiing desktop pet (雪宝小双板) for DeepSeek Harness — 19 zero-ghosting VP9-Alpha animations, uphill lifts, aerial tricks & ski-chatter bubbles. Zero dependencies.",
   "main": "./src/index.js",
