@@ -13,6 +13,35 @@ export const inject = {
   optional: ['webServer'],
 };
 
+const RUNNING_STATUSES = new Set([
+  'running',
+  'thinking',
+  'working',
+  'streaming',
+  'in_progress',
+  'active',
+  'busy',
+]);
+
+const IDLE_STATUSES = new Set([
+  'idle',
+  'done',
+  'completed',
+  'complete',
+  'finished',
+  'stopped',
+  'aborted',
+  'cancelled',
+  'canceled',
+  'ready',
+  'waiting',
+  'error',
+  'failed',
+  'end',
+  'ended',
+  'paused',
+]);
+
 function loadJson(filePath, fallback) {
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -22,7 +51,10 @@ function loadJson(filePath, fallback) {
 }
 
 export function createRouteHandler(taskState) {
-  const actionsData = loadJson(path.join(ASSETS_DIR, 'actions.json'), { pet: { id: 'dsh-ski-pet', name: '雪宝小双板' }, actions: [] });
+  const actionsData = loadJson(path.join(ASSETS_DIR, 'actions.json'), {
+    pet: { id: 'dsh-ski-pet', name: '雪宝小双板' },
+    actions: [],
+  });
   const tipsData = loadJson(path.join(ASSETS_DIR, 'ski-tips.json'), []);
   const allowedWebms = new Set(
     fs.existsSync(WEBM_DIR)
@@ -73,7 +105,14 @@ export function createRouteHandler(taskState) {
 
     if (pathname === '/dsh-ski-pet/status') {
       const payload = JSON.stringify(
-        taskState || { running: false, phase: 'idle', activity: '', startedAt: null, completedCount: 0 }
+        taskState || {
+          running: false,
+          phase: 'idle',
+          activity: '',
+          startedAt: null,
+          completedCount: 0,
+          lastUpdatedAt: Date.now(),
+        }
       );
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -152,15 +191,30 @@ export function apply(ctx) {
   if (ctx && typeof ctx.on === 'function') {
     try {
       ctx.on('agent/status', (payload) => {
-        const status = typeof payload === 'string' ? payload : (payload?.status || payload?.state || '');
+        const rawStatus = typeof payload === 'string' ? payload : (payload?.status || payload?.state || '');
+        const status = String(rawStatus).trim().toLowerCase();
         const act = typeof payload === 'object' && payload ? (payload.activity || payload.line || payload.tool || '') : '';
-        const isRunning = status === 'running' || status === 'thinking' || status === 'working' || status === 'streaming';
-        if (isRunning) {
+        if (RUNNING_STATUSES.has(status)) {
           markRunning(status, act);
-        } else if (status === 'idle' || status === 'done' || status === 'completed' || status === 'error') {
+        } else if (IDLE_STATUSES.has(status)) {
           markIdle();
         }
       });
+
+      const endEvents = [
+        'agent/idle',
+        'agent/done',
+        'agent/complete',
+        'agent/completed',
+        'agent/error',
+        'agent/turn-end',
+        'turn/end',
+        'turn/done',
+        'turn/complete',
+      ];
+      for (const ev of endEvents) {
+        ctx.on(ev, () => markIdle());
+      }
 
       ctx.on('tool/call', (payload) => {
         const toolName = payload?.name || payload?.tool || payload?.toolName || '';
@@ -186,7 +240,7 @@ export function apply(ctx) {
       handler,
     });
     if (logger) {
-      logger.info('Standalone dsh-ski-pet v1.6.0 (雪宝小双板) mounted at /dsh-ski-pet');
+      logger.info('Standalone dsh-ski-pet v1.7.0 (雪宝小双板) mounted at /dsh-ski-pet');
     }
     return typeof dispose === 'function' ? dispose : null;
   };
